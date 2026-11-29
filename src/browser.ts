@@ -10,6 +10,7 @@ const BACKGROUND = "background.js";
 export interface Browser {
   id: string;
   name: string;
+  app: string;
   bin: string;
   profile: string;
   dataPath: string;
@@ -20,6 +21,7 @@ function browser(id: string, name: string, app: string, dataDir: string, brewCas
   return {
     id,
     name,
+    app: `/Applications/${app}.app`,
     bin: `/Applications/${app}.app/Contents/MacOS/${app}`,
     profile: `${BROWSER_PROFILE_PATH}/${id}`,
     dataPath: `${HOME}/Library/Application Support/${dataDir}`,
@@ -111,6 +113,52 @@ function buildExtension(config: { port: number; token: string }): void {
   );
 }
 
+function readFile(path: string): string | undefined {
+  try {
+    return Deno.readTextFileSync(path);
+  } catch {
+    return undefined;
+  }
+}
+
+// macOS LaunchServices treats every process started from an app bundle as an instance of that app. A Dock click or
+// `open -a` on the browser is sent to an instance that is already running, so the headless instance at the same path
+// receives it and opens an invisible window, and the user's own browser never appears. Running the headless instance
+// from a private clone of the bundle makes it a separate app to LaunchServices, so the user's browser opens normally.
+// An APFS clone shares storage with the original and keeps the code signature, and it is refreshed after the browser
+// updates. If the bundle cannot be cloned (for example, it is on another volume), use the original binary as before.
+async function managedBinary(browser: Browser): Promise<string> {
+  const parent = `${BROWSER_PROFILE_PATH}/apps`;
+  const name = browser.app.split("/").at(-1)!;
+  const target = `${parent}/${name}`;
+  const executable = browser.bin.slice(browser.app.length);
+  const plist = "/Contents/Info.plist";
+  const current = readFile(`${browser.app}${plist}`);
+  if (current && current === readFile(`${target}${plist}`) && exists(`${target}${executable}`)) {
+    return `${target}${executable}`;
+  }
+
+  Deno.mkdirSync(parent, { recursive: true });
+  const fallback = (reason: string) => {
+    console.warn(`[apw] using ${browser.bin} directly (${reason}); a Dock click may not open ${browser.name} windows`);
+    return browser.bin;
+  };
+  // `cp -c` falls back to a full copy when cloning is unsupported, so require the same volume before trying.
+  if (Deno.statSync(browser.app).dev !== Deno.statSync(parent).dev) return fallback("browser is on another volume");
+
+  const staging = `${parent}/.${name}.${Deno.pid}`;
+  remove(staging);
+  const { success } = await new Deno.Command("/bin/cp", { args: ["-cR", browser.app, staging], stderr: "null" })
+    .output();
+  if (!success || !exists(`${staging}${executable}`)) {
+    remove(staging);
+    return fallback("could not clone the app bundle");
+  }
+  remove(target);
+  Deno.renameSync(staging, target);
+  return `${target}${executable}`;
+}
+
 export function installedBrowsers(): Browser[] {
   return BROWSERS.filter(({ bin }) => exists(bin));
 }
@@ -162,7 +210,7 @@ export async function launchBrowser(
   Deno.copyFileSync(APPLE_MANIFEST, `${hosts}/com.apple.passwordmanager.json`);
 
   const port = 9500 + Math.floor(Math.random() * 400);
-  const child = new Deno.Command(browser.bin, {
+  const child = new Deno.Command(await managedBinary(browser), {
     args: [
       `--user-data-dir=${browser.profile}`,
       `--remote-debugging-port=${port}`,
