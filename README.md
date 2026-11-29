@@ -49,8 +49,9 @@ https://github.com/user-attachments/assets/8cb45571-d164-4e28-aa6e-64d27705d6d2
 <ins>Link to iCloud Passwords Extension:
 [Link](https://chromewebstore.google.com/detail/icloud-passwords/pejdijmoenmkgeppbflobdenhhabjlaj)</ins>
 
-> **Note:** The browser is launched headlessly in the background. It will generally not be usable for regular browsing
-> while `apw` is running. Installing one of the above as a dedicated secondary browser is recommended.
+> **Note:** The browser is launched headlessly in the background from a private copy of its app (an APFS clone in
+> `~/.apw/browser/apps` that uses no extra disk space), so you can keep opening and using the same browser normally,
+> including from its Dock icon, while `apw` is running.
 
 ### Quick Start
 
