@@ -182,7 +182,9 @@ export async function launchBrowser(
     await loadExtension(port);
     return child;
   } catch (error) {
-    child.kill("SIGTERM");
+    try {
+      child.kill("SIGTERM");
+    } catch { /* already exited */ }
     throw error;
   }
 }

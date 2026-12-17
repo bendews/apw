@@ -154,7 +154,16 @@ export async function daemon(browser: Browser): Promise<void> {
 
   const child = await launchBrowser(browser, { port: (wsServer.addr as Deno.NetAddr).port, token });
   console.info(`[apw] launched headless ${browser.name}; extension loaded.`);
+  let stopping = false;
+  // Without the browser the daemon can only answer "not authenticated", so stop with an error when it exits. A
+  // service manager (`brew services`, which keeps apw alive) then starts apw again with a new browser.
+  child.status.then(({ code, signal }) => {
+    if (stopping) return;
+    console.error(`[apw] headless ${browser.name} exited (${signal ?? `code ${code}`}); stopping apw`);
+    Deno.exit(1);
+  });
   const shutdown = async () => {
+    stopping = true;
     try {
       child.kill("SIGTERM");
       await child.status;
