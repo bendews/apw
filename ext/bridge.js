@@ -7,7 +7,16 @@
 
   function request(message) {
     if (message.cmd === 2) {
-      message.pin == null ? ChallengePIN() : PINSet(message.pin);
+      if (message.pin == null) {
+        // Apple's extension asks for a PIN only when no pairing is in progress, and stays in progress until a PIN is
+        // entered. If the PIN was dismissed, start over so a new request shows a new PIN.
+        if (g_theState === ContextState.ChallengeSent || g_theState === ContextState.MSG1Set) {
+          resetTheSession(ContextState.NotInSession);
+        }
+        ChallengePIN();
+      } else {
+        PINSet(message.pin);
+      }
       return send({ id: message.id, status: OK });
     }
     if (g_theState !== "SessionKeySet") return fail(message.id, INVALID_SESSION, "unpaired");
